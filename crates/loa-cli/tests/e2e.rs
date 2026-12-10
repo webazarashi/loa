@@ -579,6 +579,15 @@ fn console_flow() {
     assert!(!issue.contains(&secret));
     env.post("/__flag?name=broken&value=0", "");
 
+    // 13b. a provider list loa can no longer read must not make `ensure` create a duplicate
+    env.post("/__flag?name=unlinked&value=1", "");
+    let r = env.run(&["provider", "ensure", "--name", "loa-e2e"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "unchanged", "{}", r.1);
+    assert!(!r.1["warnings"].as_array().unwrap().is_empty(), "{}", r.1);
+    assert_eq!(env.state()["providers"].as_object().unwrap().len(), 1);
+    env.post("/__flag?name=unlinked&value=0", "");
+
     // 14. leaving the allowed hosts stops the run
     env.post("/__flag?name=evil&value=1", "");
     let r = env.run(&["provider", "ls"]);

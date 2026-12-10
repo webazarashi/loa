@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 
 /// Consecutive unanswered URL checks tolerated while waiting for a login (polled every 2 s).
 const LOGIN_POLL_FAILURES: u32 = 15;
+/// How long `read_list` waits for a first item before it reports an empty list.
+const LIST_SETTLE: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct Outputs {
@@ -303,8 +305,17 @@ impl<'a> Runner<'a> {
                 self.out.values.insert(r.into.clone(), Value::String(v));
             }
             Step::ReadList(r) => {
+                // The console can add a list after the heading a scenario waits for. An empty
+                // list counts only once it has stayed empty for LIST_SETTLE.
                 let js = list_js(&r.link_pattern);
-                let v = self.eval(&js)?;
+                let deadline = Instant::now() + LIST_SETTLE.min(self.wait_timeout);
+                let v = loop {
+                    let v = self.eval(&js)?;
+                    if v.as_array().is_some_and(|a| !a.is_empty()) || Instant::now() >= deadline {
+                        break v;
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                };
                 self.out.values.insert(r.into.clone(), v);
             }
             Step::Human(h) => {

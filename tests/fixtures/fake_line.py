@@ -245,7 +245,9 @@ class H(BaseHTTPRequestHandler):
         # /console/
         if parts == ["console"]:
             create_label = "新規作成する" if flags.get("broken") else "作成"
-            items = late("<ul>" + "".join(f'<li><a href="/dev/console/provider/{pid}">{esc(p["name"])}</a></li>' for pid, p in STATE["providers"].items()) + "</ul>")
+            # "unlinked": the console changed its list so loa's link pattern no longer matches.
+            href = "/dev/console/p?id=" if flags.get("unlinked") else "/dev/console/provider/"
+            items = late("<ul>" + "".join(f'<li><a href="{href}{pid}">{esc(p["name"])}</a></li>' for pid, p in STATE["providers"].items()) + "</ul>")
             # Mirrors the real console (2026-11-23): the form is not a dialog, the label is not tied
             # to its textarea, and the buttons sit in a second contentinfo next to the page footer.
             body = f"""<h1>プロバイダー</h1><h2>プロバイダー （{len(STATE["providers"])}）</h2>{items}
