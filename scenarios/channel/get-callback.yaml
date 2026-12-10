@@ -1,0 +1,16 @@
+id: channel.get.callback
+version: 1
+min_loa_version: "0.1.0"
+operation: channel.get
+status: provisional
+description: LINEログイン設定のコールバックURLを読む（複数のときは空白区切り）
+inputs:
+  channel_id: { type: string, required: true }
+outputs:
+  callback_urls: { type: string }
+steps:
+  - goto: "https://developers.line.biz/console/channel/{{channel_id}}/line-login"
+  - require_login: true
+  # 2026-12-10 確認: 見出し「コールバックURL」の隣に URL の文字、その次に［編集］が並ぶ
+  - wait_text: "コールバックURL"
+  - read: { label: "コールバックURL", into: callback_urls, optional: true }

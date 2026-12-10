@@ -315,30 +315,22 @@ pub fn create(ctx: &mut Ctx<'_>, a: &CreateArgs, ensure: bool) -> Result<Envelop
             ))
             .with_next(format!("loa channel get {} --provider {pname}", a.name)));
         }
-        // ensure: apply differences that can be compared locally (description / callback urls)
-        let wants_update = a.description.is_some()
-            || !a.callback_urls.is_empty()
-            || a.email.is_some()
-            || a.linked_oa.is_some();
-        if !wants_update {
+        let want = UpdateArgs {
+            description: a.description.clone(),
+            email: a.email.clone(),
+            callback_urls: a.callback_urls.clone(),
+            linked_oa: a.linked_oa.clone(),
+            ..Default::default()
+        };
+        let (up, changes) = console_changes(ctx, &hit, &want)?;
+        if changes.is_empty() {
             return Ok(Envelope::new(
                 "channel",
                 "unchanged",
                 json!({"id": hit.rec.id, "name": hit.name, "provider": pname, "type": hit.rec.ty.as_str()}),
             ));
         }
-        return update(
-            ctx,
-            &UpdateArgs {
-                channel: a.name.clone(),
-                provider: Some(pname),
-                name: None,
-                description: a.description.clone(),
-                email: a.email.clone(),
-                callback_urls: a.callback_urls.clone(),
-                linked_oa: a.linked_oa.clone(),
-            },
-        );
+        return update(ctx, &up);
     }
     if ctx.dry_run {
         return Ok(planned(
@@ -405,6 +397,58 @@ pub fn create(ctx: &mut Ctx<'_>, a: &CreateArgs, ensure: bool) -> Result<Envelop
         env = env.with_next(format!("loa miniapp get {}", a.name));
     }
     Ok(env)
+}
+
+/// The part of `want` that would change the channel, with `{before, after}` per field.
+/// The description and the callback URLs are read from the console and dropped when they
+/// already match. The email and the linked official account are not read back, so they count
+/// as changes whenever they are given.
+pub fn console_changes(
+    ctx: &mut Ctx<'_>,
+    hit: &ChannelHit,
+    want: &UpdateArgs,
+) -> Result<(UpdateArgs, serde_json::Map<String, Value>)> {
+    let mut up = UpdateArgs {
+        channel: hit.rec.id.clone(),
+        provider: Some(hit.provider.clone()),
+        email: want.email.clone(),
+        linked_oa: want.linked_oa.clone(),
+        ..Default::default()
+    };
+    let mut changes = serde_json::Map::new();
+    let id = vars(&[("channel_id", &hit.rec.id)]);
+    if let Some(d) = &want.description {
+        let now = ctx
+            .scenario("channel.get", OpKind::ChannelGet, id.clone())?
+            .str("description")
+            .unwrap_or_default();
+        if &now != d {
+            changes.insert("description".into(), json!({"before": now, "after": d}));
+            up.description = Some(d.clone());
+        }
+    }
+    if !want.callback_urls.is_empty() {
+        let raw = ctx
+            .scenario("channel.get.callback", OpKind::ChannelGet, id)?
+            .str("callback_urls")
+            .unwrap_or_default();
+        let now: std::collections::BTreeSet<&str> = raw.split_whitespace().collect();
+        let wanted = want.callback_urls.iter().map(String::as_str).collect();
+        if now != wanted {
+            changes.insert(
+                "callback_urls".into(),
+                json!({"before": now, "after": want.callback_urls}),
+            );
+            up.callback_urls = want.callback_urls.clone();
+        }
+    }
+    if let Some(e) = &want.email {
+        changes.insert("email".into(), json!({"after": e}));
+    }
+    if let Some(o) = &want.linked_oa {
+        changes.insert("linked_oa".into(), json!({"after": o}));
+    }
+    Ok((up, changes))
 }
 
 pub fn update(ctx: &mut Ctx<'_>, a: &UpdateArgs) -> Result<Envelope> {
