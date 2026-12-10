@@ -732,7 +732,12 @@ fn official_account_flow() {
         assert!(!r.2.contains(want.as_str()));
     }
 
-    // 4. profile + settings (no approval needed)
+    // 4. an empty status message reads as empty, not as the 編集 button next to it
+    let r = env.run_done(&["oa", "get", "E2E Shop"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["data"]["status_message"], "", "{}", r.1);
+
+    // 4b. profile + settings (no approval needed)
     let r = env.run_done(&[
         "oa",
         "update",
@@ -748,6 +753,9 @@ fn official_account_flow() {
     });
     assert_eq!(st["oas"][&oid]["status_message"], "hello");
     assert_eq!(st["oas"][&oid]["join_groups"], false);
+    let r = env.run_done(&["oa", "get", "E2E Shop"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["data"]["status_message"], "hello", "{}", r.1);
 
     // 5. response mode needs approval
     env.set_approve("deny");
