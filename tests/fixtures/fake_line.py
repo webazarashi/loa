@@ -484,8 +484,12 @@ class H(BaseHTTPRequestHandler):
                 return self.redirect(base)
             jg = "checked" if o["join_groups"] else ""
             body = "".join([
+                # Manager console (2026-12-10): the status message is the last row of the profile
+                # card, so nothing follows it for several levels up.
+                '<div class="card"><div class="card-body"><div class="profile">',
                 group("アカウント名", o["name"], edit_form(base, "name", "アカウント名", o["name"], button="保存")),
                 group("ステータスメッセージ", o["status_message"], edit_form(base, "status_message", "ステータスメッセージ", o["status_message"], button="保存")),
+                '</div></div></div>',
                 group("ベーシックID", oid),
                 f'<form method="post" action="{base}"><div role="group" aria-label="機能の利用"><label><input type="checkbox" role="switch" name="join_groups" aria-label="グループ・複数人トークへの参加を許可する" {jg}>グループ・複数人トークへの参加を許可する</label><button type="submit">保存</button></div></form>',
             ])

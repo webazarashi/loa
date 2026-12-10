@@ -771,10 +771,17 @@ fn official_account_flow() {
         assert!(!r.2.contains(want.as_str()));
     }
 
-    // 4. an empty status message reads as empty, not as the 編集 button next to it
+    // 4. an empty status message reads as empty, not as the 編集 button next to it, and without
+    // waiting out the 15 s read timeout first
+    let started = std::time::Instant::now();
     let r = env.run_done(&["oa", "get", "E2E Shop"]);
     assert_code(&r, 0);
     assert_eq!(r.1["data"]["status_message"], "", "{}", r.1);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "oa get took {:?}",
+        started.elapsed()
+    );
 
     // 4b. profile + settings (no approval needed)
     let r = env.run_done(&[
