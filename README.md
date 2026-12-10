@@ -18,7 +18,7 @@ LINE Developers コンソールと LINE公式アカウントの作成・更新�
 ## 必要なもの
 
 - macOS または Windows
-- Node.js と agent-browser 0.41〜0.44（`npm install -g agent-browser@0.44`）
+- Node.js と agent-browser 0.41 以上（`npm install -g agent-browser`。0.45 まで確認済み。新しい版は警告を出して動きます）
 - LINE ビジネス ID
 
 ## インストール

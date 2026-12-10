@@ -205,7 +205,8 @@ impl<'a> Ctx<'a> {
         if self.browser.is_none() {
             crate::task::business_lock(&self.paths, &self.business_id, self.task_id.as_deref())?;
             let bin = crate::browser::resolve_binary(self.config.agent_browser_path.as_deref())?;
-            crate::browser::check_version(&bin)?;
+            let (_, warning) = crate::browser::check_version(&bin)?;
+            self.warnings.extend(warning);
             self.paths.ensure()?;
             if !self.paths.browser_config().exists() {
                 crate::paths::write_atomic(

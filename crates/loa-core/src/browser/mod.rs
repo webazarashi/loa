@@ -12,8 +12,11 @@ use zeroize::Zeroizing;
 
 pub use snapshot::{Node, Snapshot};
 
-/// agent-browser versions loa is tested against.
-pub const SUPPORTED_AGENT_BROWSER: &str = ">=0.41.0, <0.45.0";
+/// Oldest agent-browser loa runs with. Older ones lack commands loa relies on.
+pub const MIN_AGENT_BROWSER: &str = "0.41.0";
+/// Newest agent-browser minor that loa has run against (E2E and the real console).
+/// Newer ones still run, with a warning: agent-browser updates often and has stayed compatible.
+pub const TESTED_AGENT_BROWSER: &str = "0.45";
 pub const NAMESPACE: &str = "loa";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -337,12 +340,13 @@ pub fn resolve_binary(explicit: Option<&Path>) -> Result<PathBuf> {
         }
     }
     Err(LoaError::setup("agent-browser が見つかりません").with_hint(
-        "npm install -g agent-browser@0.44 または brew install agent-browser で導入し、loa setup を実行してください",
+        "npm install -g agent-browser または brew install agent-browser で導入し、loa setup を実行してください",
     ))
 }
 
-/// `agent-browser --version` → semver, checked against [`SUPPORTED_AGENT_BROWSER`].
-pub fn check_version(bin: &Path) -> Result<semver::Version> {
+/// `agent-browser --version` → semver, plus a warning when it is newer than
+/// [`TESTED_AGENT_BROWSER`].
+pub fn check_version(bin: &Path) -> Result<(semver::Version, Option<String>)> {
     let out = Command::new(bin)
         .arg("--version")
         .output()
@@ -354,18 +358,28 @@ pub fn check_version(bin: &Path) -> Result<semver::Version> {
         .ok_or_else(|| {
             LoaError::setup(format!("agent-browser のバージョンを読めません: {text}"))
         })?;
-    let req = semver::VersionReq::parse(SUPPORTED_AGENT_BROWSER).expect("valid req");
-    if !req.matches(&ver) {
+    let warning = version_warning(&ver)?;
+    Ok((ver, warning))
+}
+
+/// Too old → error. Newer than the tested minor → a warning. Otherwise nothing.
+pub fn version_warning(ver: &semver::Version) -> Result<Option<String>> {
+    let min = semver::Version::parse(MIN_AGENT_BROWSER).expect("valid version");
+    if *ver < min {
         return Err(LoaError::new(
             Code::SetupRequired,
-            format!("agent-browser {ver} には対応していません（対応: {SUPPORTED_AGENT_BROWSER}）"),
+            format!("agent-browser {ver} は古すぎます（{MIN_AGENT_BROWSER} 以上が必要です）"),
         )
-        .with_hint(
-            "npm install -g agent-browser@0.44 で対応バージョン（0.41〜0.44）を入れてください",
-        )
+        .with_hint("npm install -g agent-browser@latest で新しくしてください")
         .with_next("loa setup"));
     }
-    Ok(ver)
+    let tested =
+        semver::VersionReq::parse(&format!("<={TESTED_AGENT_BROWSER}")).expect("valid req");
+    Ok((!tested.matches(ver)).then(|| {
+        format!(
+            "agent-browser {ver} は loa で未確認です（確認済み: {MIN_AGENT_BROWSER}〜{TESTED_AGENT_BROWSER}）。動かなければ npm install -g agent-browser@{TESTED_AGENT_BROWSER} を試してください"
+        )
+    }))
 }
 
 /// Contents of the loa-owned agent-browser config (replaces auto-discovered project configs).
@@ -469,5 +483,29 @@ mod tests {
     fn short_output_is_error() {
         let out = r#"[{"error":null,"index":0,"result":{},"success":true}]"#;
         assert!(parse_batch_output(out, "", 2).is_err());
+    }
+
+    fn v(s: &str) -> semver::Version {
+        semver::Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn too_old_agent_browser_stops() {
+        let e = version_warning(&v("0.40.9")).unwrap_err();
+        assert_eq!(e.code, Code::SetupRequired);
+    }
+
+    #[test]
+    fn tested_agent_browser_runs_quietly() {
+        for s in ["0.41.0", "0.44.0", "0.45.0", "0.45.7"] {
+            assert_eq!(version_warning(&v(s)).unwrap(), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn newer_agent_browser_runs_with_a_warning() {
+        for s in ["0.46.0", "0.50.1", "1.0.0"] {
+            assert!(version_warning(&v(s)).unwrap().is_some(), "{s}");
+        }
     }
 }
