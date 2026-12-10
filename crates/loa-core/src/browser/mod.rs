@@ -14,7 +14,8 @@ pub use snapshot::{Node, Snapshot};
 
 /// Oldest agent-browser loa runs with. Older ones lack commands loa relies on.
 pub const MIN_AGENT_BROWSER: &str = "0.41.0";
-/// Newest agent-browser minor that loa has run against (E2E and the real console).
+/// Newest agent-browser minor that loa has run against (E2E and the real console). CI installs
+/// the newest patch of this minor for the E2E tests.
 /// Newer ones still run, with a warning: agent-browser updates often and has stayed compatible.
 pub const TESTED_AGENT_BROWSER: &str = "0.45";
 pub const NAMESPACE: &str = "loa";
