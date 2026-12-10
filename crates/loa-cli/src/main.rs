@@ -99,10 +99,10 @@ fn run(cli: Cli) -> Result<Option<Outcome>> {
             let code = loa_ui::run(&kind, &input);
             std::process::exit(code);
         }
-        Cmd::Setup => return Ok(Some(setup())),
+        Cmd::Setup => return Ok(Some(setup(dry_run))),
         Cmd::Schema { target } => return Ok(Some(schema::run(&target))),
         Cmd::Terms(TermsCmd::Ls) => return Ok(Some(terms_ls())),
-        Cmd::Scenarios(s) => return Ok(Some(scenarios(s))),
+        Cmd::Scenarios(s) => return Ok(Some(scenarios(s, dry_run))),
         Cmd::Wait { task: id, timeout } => {
             let p = paths()?;
             return Ok(Some(follow(
@@ -125,12 +125,13 @@ fn run(cli: Cli) -> Result<Option<Outcome>> {
                 provider.as_deref(),
                 &out,
                 &maps,
+                dry_run,
             )));
         }
-        Cmd::Exec(a) => {
-            let code = exec(bid.as_deref(), &a)?;
-            std::process::exit(code);
-        }
+        Cmd::Exec(a) => match exec(bid.as_deref(), &a, dry_run)? {
+            Exec::Planned(env) => return Ok(Some(Ok(env))),
+            Exec::Exited(code) => std::process::exit(code),
+        },
         Cmd::Login => Some(Command::Login),
         Cmd::Whoami => Some(Command::Whoami),
         Cmd::Logout => Some(Command::Logout),
@@ -408,13 +409,33 @@ fn run_task(p: &Paths, id: &str) -> Outcome {
 
 // ---------------------------------------------------------------- local commands
 
-fn setup() -> Outcome {
-    let p = paths()?;
+fn setup(dry_run: bool) -> Outcome {
+    // `paths()` creates the data directory, which is part of what setup does.
+    let p = if dry_run {
+        Paths::discover()?
+    } else {
+        paths()?
+    };
     let mut cfg = Config::load(&p)?;
     let bin = loa_core::browser::resolve_binary(cfg.agent_browser_path.as_deref())?;
     let (ver, warning) = loa_core::browser::check_version(&bin)?;
     if let Some(w) = warning {
         eprintln!("警告: {w}");
+    }
+    if dry_run {
+        return Ok(actions::planned(
+            "setup",
+            json!({"setup": {
+                "agent_browser": {"path": bin.display().to_string(), "version": ver.to_string()},
+                "install_browser": true,
+                "keys": [
+                    loa_core::secrets::KEY_BROWSER_ENCRYPTION,
+                    loa_core::secrets::KEY_TERMS_MAC,
+                ],
+                "data_dir": p.root.display().to_string(),
+            }}),
+        )
+        .with_next("loa setup"));
     }
     eprintln!("agent-browser {ver} を確認しました。ブラウザを準備しています…");
     let status = std::process::Command::new(&bin)
@@ -480,7 +501,7 @@ fn terms_ls() -> Outcome {
     ))
 }
 
-fn scenarios(c: ScenariosCmd) -> Outcome {
+fn scenarios(c: ScenariosCmd, dry_run: bool) -> Outcome {
     let p = paths()?;
     let mut cfg = Config::load(&p)?;
     match c {
@@ -490,6 +511,12 @@ fn scenarios(c: ScenariosCmd) -> Outcome {
                     LoaError::usage(format!("シナリオは {pin} に固定されています"))
                         .with_next("loa scenarios pin none"),
                 );
+            }
+            if dry_run {
+                return Ok(actions::planned(
+                    "scenarios",
+                    json!({"update": {"installed": loa_core::bundle::installed_versions(&p)}}),
+                ));
             }
             let v = loa_core::bundle::update(&p, None)?;
             Ok(Envelope::new("scenarios", "updated", json!({"version": v})))
@@ -512,6 +539,12 @@ fn scenarios(c: ScenariosCmd) -> Outcome {
         }
         ScenariosCmd::Pin { version } => {
             if version == "none" {
+                if dry_run {
+                    return Ok(actions::planned(
+                        "scenarios",
+                        json!({"unpin": {"pinned": cfg.scenarios_pin}}),
+                    ));
+                }
                 cfg.scenarios_pin = None;
                 cfg.save(&p)?;
                 return Ok(Envelope::new("scenarios", "unpinned", json!({})));
@@ -526,7 +559,14 @@ fn scenarios(c: ScenariosCmd) -> Outcome {
                     "バージョンの形式が不正です: {version}（例: 1.4.0）"
                 )));
             }
-            if !loa_core::bundle::installed_versions(&p).contains(&version) {
+            let installed = loa_core::bundle::installed_versions(&p).contains(&version);
+            if dry_run {
+                return Ok(actions::planned(
+                    "scenarios",
+                    json!({"pin": {"version": version, "download": !installed}}),
+                ));
+            }
+            if !installed {
                 loa_core::bundle::update(&p, Some(&version))?;
             }
             cfg.scenarios_pin = Some(version.clone());
@@ -568,6 +608,7 @@ fn env_write(
     provider: Option<&str>,
     out: &str,
     maps: &[String],
+    dry_run: bool,
 ) -> Outcome {
     let p = paths()?;
     let secrets = loa_core::secrets::open_default()?;
@@ -575,8 +616,14 @@ fn env_write(
     let mut ctx = local_ctx(&p, bid, secrets.as_ref(), &gate)?;
     let hit = ctx.find_channel(chan, provider)?;
     let maps = mappings(maps, &hit)?;
-    let values = actions::envmap::resolve(&mut ctx, &hit, &maps)?;
     let path = ctx.resolve_path(out);
+    if dry_run {
+        return Ok(actions::planned(
+            "env",
+            json!({"write": {"file": path.display().to_string(), "keys": map_keys(&maps)}}),
+        ));
+    }
+    let values = actions::envmap::resolve(&mut ctx, &hit, &maps)?;
     let written = actions::envmap::write_env_file(&path, &values)?;
     let mut env = Envelope::new(
         "env",
@@ -592,18 +639,34 @@ fn env_write(
     Ok(env)
 }
 
-fn exec(bid: Option<&str>, a: &ExecArgs) -> Result<i32> {
+/// Dry runs list key names only: they never read a secret.
+fn map_keys(maps: &[actions::envmap::Mapping]) -> Vec<&str> {
+    maps.iter().map(|m| m.key.as_str()).collect()
+}
+
+enum Exec {
+    Exited(i32),
+    Planned(Envelope),
+}
+
+fn exec(bid: Option<&str>, a: &ExecArgs, dry_run: bool) -> Result<Exec> {
     let p = paths()?;
     let secrets = loa_core::secrets::open_default()?;
     let gate = NoHumanGate;
     let mut ctx = local_ctx(&p, bid, secrets.as_ref(), &gate)?;
     let hit = ctx.find_channel(&a.channel, a.provider.as_deref())?;
     let maps = mappings(&a.maps, &hit)?;
-    let values = actions::envmap::resolve(&mut ctx, &hit, &maps)?;
     let (prog, rest) = a
         .command
         .split_first()
         .ok_or_else(|| LoaError::usage("実行するコマンドを -- のあとに指定してください"))?;
+    if dry_run {
+        return Ok(Exec::Planned(actions::planned(
+            "exec",
+            json!({"run": {"command": a.command, "keys": map_keys(&maps)}}),
+        )));
+    }
+    let values = actions::envmap::resolve(&mut ctx, &hit, &maps)?;
     let mut c = std::process::Command::new(prog);
     c.args(rest);
     for (k, v) in &values {
@@ -612,5 +675,5 @@ fn exec(bid: Option<&str>, a: &ExecArgs) -> Result<i32> {
     let status = c
         .status()
         .map_err(|e| LoaError::usage(format!("{prog} を実行できません: {e}")))?;
-    Ok(status.code().unwrap_or(1))
+    Ok(Exec::Exited(status.code().unwrap_or(1)))
 }

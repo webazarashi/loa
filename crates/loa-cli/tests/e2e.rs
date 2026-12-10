@@ -459,7 +459,21 @@ fn console_flow() {
     assert_code(&r, 0);
     assert!(r.2.contains("https://example.com/liff2"));
 
-    // 7. env write: values only in the file, key names on stdout
+    // 7. env write: values only in the file, key names on stdout; a dry run writes nothing
+    let r = env.run(&[
+        "--dry-run",
+        "env",
+        "write",
+        "--channel",
+        "e2e-login",
+        "--out",
+        ".env.dry",
+    ]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    assert!(!r.1["data"]["write"]["keys"].as_array().unwrap().is_empty());
+    assert!(!env.home.join(".env.dry").exists());
+    assert!(!r.2.contains(&secret));
     let r = env.run(&[
         "env",
         "write",
@@ -480,7 +494,22 @@ fn console_flow() {
     );
     assert!(!r.2.contains(&secret));
 
-    // 8. exec passes values through the environment only
+    // 8. exec passes values through the environment only; a dry run runs nothing
+    let r = env.run(&[
+        "--dry-run",
+        "exec",
+        "--channel",
+        "e2e-login",
+        "--map",
+        "S=channel.secret",
+        "--",
+        "touch",
+        "exec-ran",
+    ]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    assert_eq!(r.1["data"]["run"]["keys"][0], "S");
+    assert!(!env.home.join("exec-ran").exists());
     let out = env
         .cmd(&[
             "exec",
@@ -1085,6 +1114,33 @@ providers:
             .len(),
         1
     );
+}
+
+#[test]
+#[ignore = "needs agent-browser; run with --ignored"]
+fn local_dry_run() {
+    let env = Env::new("dry");
+    let data = env.home.join("data");
+
+    // setup: no data directory, no keys, no browser download
+    let r = env.run(&["--dry-run", "setup"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    assert_eq!(r.1["data"]["setup"]["install_browser"], true, "{}", r.1);
+    assert!(!data.exists(), "dry-run setup created {}", data.display());
+    assert!(!env.home.join("secrets.json").exists());
+
+    // scenarios: no download, no pin written
+    let r = env.run(&["--dry-run", "scenarios", "update"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    let r = env.run(&["--dry-run", "scenarios", "pin", "9.9.9"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["data"]["pin"]["download"], true, "{}", r.1);
+    let r = env.run(&["--dry-run", "scenarios", "pin", "none"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    assert!(!data.join("config.toml").exists());
 }
 
 #[test]
