@@ -2,7 +2,7 @@ id: oa.get
 version: 1
 min_loa_version: "0.1.0"
 operation: oa.get
-status: provisional
+status: verified
 inputs:
   oa_id: { type: string, required: true }
 outputs:

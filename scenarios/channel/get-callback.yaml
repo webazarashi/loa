@@ -2,7 +2,7 @@ id: channel.get.callback
 version: 1
 min_loa_version: "0.1.0"
 operation: channel.get
-status: provisional
+status: verified
 description: LINEログイン設定のコールバックURLを読む（複数のときは空白区切り）
 inputs:
   channel_id: { type: string, required: true }
