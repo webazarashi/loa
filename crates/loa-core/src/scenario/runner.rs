@@ -1232,24 +1232,25 @@ fn label_js(label: &str, scope: Option<&str>) -> String {
   }};
   const ends = el => el.matches(BOUNDARY) || [...el.querySelectorAll(BOUNDARY)].some(visible);
   const cands = [...SCOPE.querySelectorAll('*')].filter(e => visible(e) && (own(e) === L || norm(e.innerText) === L) && ![...e.children].some(c => norm(c.innerText) === L));
-  // One entry per label: its value, '' when the next field starts first, or null when unsure.
+  // One entry per label found: its value, or '' when no value sits next to it. The label is
+  // on the page, so an empty answer needs no more waiting.
   const results = [];
   for (const c of cands) {{
     if (c.tagName === 'LABEL' && c.htmlFor) {{
       const t = document.getElementById(c.htmlFor);
       if (t) {{ results.push(valueOf(t)); continue; }}
     }}
-    let cur = c, found = null;
+    let cur = c, found = '';
     scan: for (let depth = 0; depth < 4 && cur; depth++) {{
       for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {{
         if (!visible(sib) || sib.matches(CONTROL)) continue;
-        if (ends(sib)) {{ found = ''; break scan; }}
+        if (ends(sib)) break scan;
         const v = valueOf(sib);
         if (v !== '') {{ found = v; break scan; }}
       }}
       cur = cur.parentElement;
     }}
-    if (found !== null) results.push(found);
+    results.push(found);
   }}
   // A label that also appears outside a field (a column header) must not hide the real value.
   const uniq = [...new Set(results.filter(v => v !== ''))];
