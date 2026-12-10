@@ -29,6 +29,9 @@ STATE = {
     "log": [],
 }
 AUTO_LOGIN_MS = 1200
+# Real console (2026-12-10): the provider and channel pages show their headings first and add the
+# list a moment later, so a list read right after the heading can see no items.
+LIST_DELAY_MS = 1000
 
 
 def rid(n=10):
@@ -54,6 +57,13 @@ def esc(s):
 
 
 TYPE_LABEL = {"login": "LINEログイン", "miniapp": "LINEミニアプリ", "messaging": "Messaging API"}
+
+
+def late(html_):
+    """Add html_ to the page LIST_DELAY_MS after it loads (until then it is not in the DOM)."""
+    tid = "late_" + rhex(6)
+    return (f'<template id="{tid}">{html_}</template><script>setTimeout(() => {{ const t = document.getElementById("{tid}");'
+            f' t.replaceWith(t.content.cloneNode(true)); }}, {LIST_DELAY_MS});</script>')
 
 
 def page(title, body, header=""):
@@ -235,10 +245,12 @@ class H(BaseHTTPRequestHandler):
         # /console/
         if parts == ["console"]:
             create_label = "新規作成する" if flags.get("broken") else "作成"
-            items = "".join(f'<li><a href="/dev/console/provider/{pid}">{esc(p["name"])}</a></li>' for pid, p in STATE["providers"].items())
+            # "unlinked": the console changed its list so loa's link pattern no longer matches.
+            href = "/dev/console/p?id=" if flags.get("unlinked") else "/dev/console/provider/"
+            items = late("<ul>" + "".join(f'<li><a href="{href}{pid}">{esc(p["name"])}</a></li>' for pid, p in STATE["providers"].items()) + "</ul>")
             # Mirrors the real console (2026-11-23): the form is not a dialog, the label is not tied
             # to its textarea, and the buttons sit in a second contentinfo next to the page footer.
-            body = f"""<h1>プロバイダー</h1><h2>プロバイダー （{len(STATE["providers"])}）</h2><ul>{items}</ul>
+            body = f"""<h1>プロバイダー</h1><h2>プロバイダー （{len(STATE["providers"])}）</h2>{items}
 <button type="button" onclick="document.getElementById('np').hidden=false">{create_label}</button>
 <div id="np" hidden><form method="post" action="/dev/console/provider/create"><section><h2>新規プロバイダー作成</h2>
 <div class="kv-field"><label>プロバイダー名 <i></i></label><section><div class="field"><textarea name="name" placeholder="-"></textarea></div></section></div></section>
@@ -259,7 +271,7 @@ class H(BaseHTTPRequestHandler):
                 chans = "".join(
                     f'<li><a href="/dev/console/channel/{cid}/basics"><span class="dc-role-badge">Admin</span><h3 class="title">{esc(c["name"])}</h3><span>{TYPE_LABEL[c["type"]]}</span><div class="dc-status-inner">開発中</div></a></li>'
                     for cid, c in STATE["channels"].items() if c["pid"] == pid)
-                body = f'<h1>{esc(p["name"])}</h1><h2>チャネル</h2><ul>{chans}</ul><a href="/dev/console/channel/new?provider={pid}">新規チャネル作成</a> <a href="/dev/console/provider/{pid}/setting">設定</a>'
+                body = f'<h1>{esc(p["name"])}</h1><h2>チャネル</h2>{late(f"<ul>{chans}</ul>")}<a href="/dev/console/channel/new?provider={pid}">新規チャネル作成</a> <a href="/dev/console/provider/{pid}/setting">設定</a>'
                 return self.send(200, page(p["name"], body))
             if parts[3] == "setting":
                 if method == "POST":
@@ -472,8 +484,12 @@ class H(BaseHTTPRequestHandler):
                 return self.redirect(base)
             jg = "checked" if o["join_groups"] else ""
             body = "".join([
+                # Manager console (2026-12-10): the status message is the last row of the profile
+                # card, so nothing follows it for several levels up.
+                '<div class="card"><div class="card-body"><div class="profile">',
                 group("アカウント名", o["name"], edit_form(base, "name", "アカウント名", o["name"], button="保存")),
                 group("ステータスメッセージ", o["status_message"], edit_form(base, "status_message", "ステータスメッセージ", o["status_message"], button="保存")),
+                '</div></div></div>',
                 group("ベーシックID", oid),
                 f'<form method="post" action="{base}"><div role="group" aria-label="機能の利用"><label><input type="checkbox" role="switch" name="join_groups" aria-label="グループ・複数人トークへの参加を許可する" {jg}>グループ・複数人トークへの参加を許可する</label><button type="submit">保存</button></div></form>',
             ])

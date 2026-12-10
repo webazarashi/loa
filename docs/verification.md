@@ -1,8 +1,6 @@
-# 実機での確認手順（2026-11-19 版）
+# 実機での確認手順（2026-12-10 版）
 
-昨夜の無人作業では、LINE へのログインが行われなかったため、**実際の LINE の画面には一度も触れていません**。LINE 側に作ったリソースはありません。動作は偽コンソール（`tests/fixtures/fake_line.py`）を使った E2E テストでのみ確認しています。
-
-このため、画面を操作するシナリオはすべて `provisional`（実画面で未確認）です。文言・URL・画面の構造は推測で書いているので、最初の実行ではほぼ確実にどこかで `UI_CHANGED` になります。以下の順に、壊れにくいものから確認してください。
+画面を操作するシナリオは、実際の LINE の画面で確かめたものを `verified`、まだのものを `provisional` にしています。どれがどちらかは「6. 未確認の事項」にあります。`provisional` のシナリオは、文言・URL・画面の構造を偽コンソール（`tests/fixtures/fake_line.py`）と失敗の記録から書いているので、最初の実行で `UI_CHANGED` になることがあります。以下の順に、壊れにくいものから確認してください。
 
 ## 0. 準備
 
@@ -113,8 +111,8 @@ loa oa update "loa テスト" --members.add test --members.role operator   # 招
 
 | 項目 | 状況 |
 |---|---|
-| 実画面で確認済みのシナリオ（`verified`） | provider.list・provider.create・channel.list・channel.create.login・channel.get・channel.update.basic・channel.update.callback・channel.delete・oa.list・session.login・session.whoami（2026-11-21〜24）。LIFF の作成・更新・削除（API）も selftest で通った。2026-11-24 にデモ用の公式アカウント（@247peamj）とそのチャネルで oa.get.messaging_api（利用中なら有効化を飛ばす経路）・channel.issue_token・channel.update.linked_oa、名前を読むようにした channel.get（v2）も通った |
-| 未確認のシナリオ（`provisional`） | 公式アカウントの取得・作成・更新・Messaging API の有効化、channel.reissue_token、ミニアプリ、provider.update。公式アカウントの更新（プロフィール・設定・応答設定）は［保存］を押したところで終わり、保存の完了を画面で確かめていない。本物の画面で保存後の表示を確かめてから、待つ手順を足す。oa.create（v2：画像認証と完了画面）と oa.enable_messaging_api（v2：URL での確認と情報利用の同意）は、2026-11-24 の失敗記録の画面構造と偽コンソールでだけ確かめた |
+| 実画面で確認済みのシナリオ（`verified`） | provider.list・provider.create・channel.list・channel.create.login・channel.get・channel.update.basic・channel.update.callback・channel.delete・oa.list・session.login・session.whoami（2026-11-21〜24）。LIFF の作成・更新・削除（API）も selftest で通った。2026-11-24 にデモ用の公式アカウント（@247peamj）とそのチャネルで oa.get.messaging_api（利用中なら有効化を飛ばす経路）・channel.issue_token・channel.update.linked_oa、名前を読むようにした channel.get（v2）も通った。2026-12-10 に channel.get.callback（コールバック URL が 1 件と 2 件）と oa.get（空のステータスメッセージ）が通った。同じ日に agent-browser 0.44 と 0.45 で `plan` と `provider ls` を 20 回ずつ流し、一覧を空と読むことは一度もなかった |
+| 未確認のシナリオ（`provisional`） | 公式アカウントの応答設定の読み取り（oa.get.response）・作成・更新・Messaging API の有効化、channel.reissue_token、ミニアプリ、provider.update。公式アカウントの更新（プロフィール・設定・応答設定）は［保存］を押したところで終わり、保存の完了を画面で確かめていない。本物の画面で保存後の表示を確かめてから、待つ手順を足す。oa.create（v2：画像認証と完了画面）と oa.enable_messaging_api（v2：URL での確認と情報利用の同意）は、2026-11-24 の失敗記録の画面構造と偽コンソールでだけ確かめた |
 | トークンの「発行」 | 2026-11-24 に一度、押した「発行」はコンソール側で通ったのに画面が書き換わらず、`channel issue-token` が `UI_CHANGED` で止まった。もう一度流すと発行済みのトークンを読んでキーチェーンに入れる（再発行はしない）。失敗時の次のコマンドにも出る |
 | 項目の「編集」ボタン | 画面の上端にあると、固定のメニューに隠れてクリックが届かない。loa は押す前に画面の中央へスクロールする。2026-11-24 に一度、`channel update --linked-oa` で「編集」が開かずに止まった（原因は未特定。流し直すと通った） |
 | macOS キーチェーンの許可ダイアログ | 署名なしやチーム ID の無い自己署名では、作り直すたびに許可を求められる。手元では `scripts/dev-sign.sh`（Apple Development 証明書）で署名すれば出ない。配布版は更新のたびに1回許可が要る（有料の Developer ID で署名すれば不要）。署名なしの loa をバックグラウンドの端末（Orca など）から起動すると、許可ダイアログが表示されないことがある |

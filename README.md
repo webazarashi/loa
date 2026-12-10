@@ -13,12 +13,12 @@ LINE Developers コンソールと LINE公式アカウントの作成・更新�
 
 ## 状態
 
-**v0.1.0（未リリース）。** すべての画面操作のシナリオは、実画面で未確認（`provisional`）です。偽コンソールを使った E2E テストは通っていますが、実際の LINE の画面の文言・URL と合っているかは [docs/verification.md](docs/verification.md) の手順で確認中です。Windows は型検査まで確認しています。
+**v0.1.0（未リリース）。** ログイン、プロバイダーの一覧と作成、LINEログインチャネルの一覧・作成・取得・更新・削除、LIFF、公式アカウントの一覧と取得は、実際の LINE の画面で確認済み（`verified`）です。公式アカウントの作成・更新、ミニアプリ、プロバイダー名の変更などは未確認（`provisional`）で、使うと結果を確かめるよう警告が出ます。シナリオごとの状態は [docs/verification.md](docs/verification.md) にあります。Windows は CI で単体テストまで確認していて、実機での操作は未確認です。
 
 ## 必要なもの
 
 - macOS または Windows
-- Node.js と agent-browser 0.41〜0.44（`npm install -g agent-browser@0.44`）
+- Node.js と agent-browser 0.41 以上（`npm install -g agent-browser`。0.45 まで確認済み。新しい版は警告を出して動きます）
 - LINE ビジネス ID
 
 ## インストール

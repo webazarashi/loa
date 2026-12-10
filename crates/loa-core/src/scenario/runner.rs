@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 
 /// Consecutive unanswered URL checks tolerated while waiting for a login (polled every 2 s).
 const LOGIN_POLL_FAILURES: u32 = 15;
+/// How long `read_list` waits for a first item before it reports an empty list.
+const LIST_SETTLE: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct Outputs {
@@ -303,8 +305,17 @@ impl<'a> Runner<'a> {
                 self.out.values.insert(r.into.clone(), Value::String(v));
             }
             Step::ReadList(r) => {
+                // The console can add a list after the heading a scenario waits for. An empty
+                // list counts only once it has stayed empty for LIST_SETTLE.
                 let js = list_js(&r.link_pattern);
-                let v = self.eval(&js)?;
+                let deadline = Instant::now() + LIST_SETTLE.min(self.wait_timeout);
+                let v = loop {
+                    let v = self.eval(&js)?;
+                    if v.as_array().is_some_and(|a| !a.is_empty()) || Instant::now() >= deadline {
+                        break v;
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                };
                 self.out.values.insert(r.into.clone(), v);
             }
             Step::Human(h) => {
@@ -899,14 +910,16 @@ impl<'a> Runner<'a> {
         loop {
             let v = self.eval(&js)?;
             let count = v.get("count").and_then(Value::as_u64).unwrap_or(0);
+            let value = v.get("value").and_then(Value::as_str).unwrap_or("");
+            // An empty value is an answer only for an optional field; a required one may still
+            // be on its way.
+            let count = if value.is_empty() && !optional {
+                0
+            } else {
+                count
+            };
             match count {
-                1 => {
-                    return Ok(v
-                        .get("value")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string());
-                }
+                1 => return Ok(value.to_string()),
                 0 if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(500)),
                 0 if optional => return Ok(String::new()),
                 0 => {
@@ -1189,41 +1202,60 @@ fn label_js(label: &str, scope: Option<&str>) -> String {
   {sc}
   if (!SCOPE) return {{ count: 0, value: null }};
   const own = e => norm([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' '));
+  const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && getComputedStyle(e).visibility !== 'hidden';
+  // A link or button caption is an action next to the value, never the value.
+  const CONTROL = 'a[href],button,[role=button],[role=link]';
+  // Where the next field or section starts. Reaching one means this field's value is empty.
+  const BOUNDARY = 'label,h1,h2,h3,h4,h5,h6,[role=heading],[role=group],fieldset,hr,[role=separator],footer,[role=contentinfo],nav,[role=navigation]';
+  const textOf = el => {{
+    const parts = [];
+    const walk = n => {{
+      for (const k of n.childNodes) {{
+        if (k.nodeType === 3) parts.push(k.textContent);
+        else if (k.nodeType === 1 && visible(k) && !k.matches(CONTROL)) walk(k);
+      }}
+    }};
+    walk(el);
+    return norm(parts.join(' '));
+  }};
   const valueOf = el => {{
-    if (!el) return null;
     const tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return el.value;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return el.type === 'hidden' ? '' : el.value;
     // A box that only wraps a select (the console's kv-select) reads as that select: its text
     // would list every option.
-    const sels = el.querySelectorAll ? el.querySelectorAll('select') : [];
+    const sels = el.querySelectorAll('select');
     if (sels.length === 1 && norm(el.innerText) === norm(sels[0].innerText)) return sels[0].value;
-    const t = norm(el.innerText);
+    const t = textOf(el);
     if (t !== '') return t;
-    const inp = el.querySelector && el.querySelector('input,textarea,select');
-    return inp ? inp.value : null;
+    const inp = [...el.querySelectorAll('input,textarea,select')].find(i => i.type !== 'hidden' && visible(i));
+    return inp ? inp.value : '';
   }};
-  const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && getComputedStyle(e).visibility !== 'hidden';
+  const ends = el => el.matches(BOUNDARY) || [...el.querySelectorAll(BOUNDARY)].some(visible);
   const cands = [...SCOPE.querySelectorAll('*')].filter(e => visible(e) && (own(e) === L || norm(e.innerText) === L) && ![...e.children].some(c => norm(c.innerText) === L));
+  // One entry per label found: its value, or '' when no value sits next to it. The label is
+  // on the page, so an empty answer needs no more waiting.
   const results = [];
   for (const c of cands) {{
     if (c.tagName === 'LABEL' && c.htmlFor) {{
       const t = document.getElementById(c.htmlFor);
       if (t) {{ results.push(valueOf(t)); continue; }}
     }}
-    let cur = c, found = null;
-    for (let depth = 0; depth < 4 && cur && found === null; depth++) {{
-      let sib = cur.nextElementSibling;
-      while (sib && found === null) {{
+    let cur = c, found = '';
+    scan: for (let depth = 0; depth < 4 && cur; depth++) {{
+      for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {{
+        if (!visible(sib) || sib.matches(CONTROL)) continue;
+        if (ends(sib)) break scan;
         const v = valueOf(sib);
-        if (v !== null && v !== '') found = v;
-        sib = sib.nextElementSibling;
+        if (v !== '') {{ found = v; break scan; }}
       }}
       cur = cur.parentElement;
     }}
-    if (found !== null) results.push(found);
+    results.push(found);
   }}
-  const uniq = [...new Set(results)];
-  return {{ count: uniq.length, value: uniq.length ? uniq[0] : null }};
+  // A label that also appears outside a field (a column header) must not hide the real value.
+  const uniq = [...new Set(results.filter(v => v !== ''))];
+  if (uniq.length) return {{ count: uniq.length, value: uniq[0] }};
+  return {{ count: results.length ? 1 : 0, value: results.length ? '' : null }};
 }})()"#
     )
 }

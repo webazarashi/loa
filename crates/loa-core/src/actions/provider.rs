@@ -57,12 +57,30 @@ pub fn fetch(ctx: &mut Ctx<'_>) -> Result<Vec<ProviderItem>> {
         }
         biz.providers.entry(p.name.clone()).or_default().id = p.id.clone();
     }
-    // Providers deleted in the console disappear from the map (an empty listing is not trusted).
-    if !items.is_empty() {
+    // Providers deleted in the console disappear from the map. An empty listing is not trusted
+    // while the map knows providers: a list scenario that no longer matches the console would
+    // otherwise make `ensure` create duplicates, and loa cannot delete providers.
+    let known: Vec<ProviderItem> = biz
+        .providers
+        .iter()
+        .filter(|(_, r)| !r.id.is_empty())
+        .map(|(n, r)| ProviderItem {
+            id: r.id.clone(),
+            name: n.clone(),
+        })
+        .collect();
+    let items = if items.is_empty() && !known.is_empty() {
+        ctx.warnings.push(
+            "コンソールでプロバイダーの一覧を読み取れませんでした。手元の対応表のまま進めます"
+                .into(),
+        );
+        known
+    } else {
         let live: std::collections::HashSet<&str> = items.iter().map(|p| p.id.as_str()).collect();
         biz.providers
             .retain(|_, r| r.id.is_empty() || live.contains(r.id.as_str()));
-    }
+        items
+    };
     ctx.save_resources(&res)?;
     Ok(items)
 }

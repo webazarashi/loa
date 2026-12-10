@@ -412,7 +412,10 @@ fn setup() -> Outcome {
     let p = paths()?;
     let mut cfg = Config::load(&p)?;
     let bin = loa_core::browser::resolve_binary(cfg.agent_browser_path.as_deref())?;
-    let ver = loa_core::browser::check_version(&bin)?;
+    let (ver, warning) = loa_core::browser::check_version(&bin)?;
+    if let Some(w) = warning {
+        eprintln!("警告: {w}");
+    }
     eprintln!("agent-browser {ver} を確認しました。ブラウザを準備しています…");
     let status = std::process::Command::new(&bin)
         .arg("install")

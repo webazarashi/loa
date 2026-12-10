@@ -437,13 +437,6 @@ fn build(
         };
         for c in &p.channels {
             let cpath = format!("{ppath}.channels.{}", c.name);
-            let mut vals = BTreeMap::new();
-            if let Some(d) = &c.description {
-                vals.insert("description".to_string(), d.clone());
-            }
-            if !c.callback_urls.is_empty() {
-                vals.insert("callback_urls".to_string(), c.callback_urls.join(" "));
-            }
             let exists = existing_channels.contains(&c.name);
             if !exists {
                 items.push(Item {
@@ -460,39 +453,17 @@ fn build(
                         callback_urls: c.callback_urls.clone(),
                         linked_oa: None,
                     }),
-                    record: Record::Channel { provider: p.name.clone(), channel: c.name.clone(), values: vals.clone() },
+                    record: Record::None,
                 });
             } else {
-                let rec = ctx
-                    .resources()?
-                    .business_ref(&ctx.business_id)
-                    .and_then(|b| b.providers.get(&p.name))
-                    .and_then(|pr| pr.channels.get(&c.name))
-                    .cloned()
-                    .unwrap_or_default();
-                let mut up = channel::UpdateArgs {
-                    channel: c.name.clone(),
-                    provider: Some(p.name.clone()),
+                // Compared with the console, so changes made outside this file show up too.
+                let hit = ctx.find_channel(&c.name, Some(&p.name))?;
+                let want = channel::UpdateArgs {
+                    description: c.description.clone(),
+                    callback_urls: c.callback_urls.clone(),
                     ..Default::default()
                 };
-                let mut changed = serde_json::Map::new();
-                if let Some(d) = &c.description
-                    && rec.applied.get("description") != Some(d)
-                {
-                    up.description = Some(d.clone());
-                    changed.insert(
-                        "description".into(),
-                        json!({"before": rec.applied.get("description"), "after": d}),
-                    );
-                }
-                let cb = c.callback_urls.join(" ");
-                if !c.callback_urls.is_empty() && rec.applied.get("callback_urls") != Some(&cb) {
-                    up.callback_urls = c.callback_urls.clone();
-                    changed.insert(
-                        "callback_urls".into(),
-                        json!({"before": rec.applied.get("callback_urls"), "after": cb}),
-                    );
-                }
+                let (up, changed) = channel::console_changes(ctx, &hit, &want)?;
                 if !changed.is_empty() {
                     items.push(Item {
                         op: "change",
@@ -500,11 +471,7 @@ fn build(
                         detail: Value::Object(changed),
                         approval: false,
                         act: Act::ChannelUpdate(up),
-                        record: Record::Channel {
-                            provider: p.name.clone(),
-                            channel: c.name.clone(),
-                            values: vals.clone(),
-                        },
+                        record: Record::None,
                     });
                 }
             }

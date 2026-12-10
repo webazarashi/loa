@@ -10,7 +10,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  AGENT_BROWSER_VERSION: "0.44.0"
 
 jobs:
   check:
@@ -56,7 +55,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install -g agent-browser@${{ env.AGENT_BROWSER_VERSION }}
+      - name: Install the agent-browser minor in TESTED_AGENT_BROWSER
+        run: |
+          v=$(sed -n 's/^pub const TESTED_AGENT_BROWSER: &str = "\(.*\)";$/\1/p' crates/loa-core/src/browser/mod.rs)
+          test -n "$v"
+          npm install -g "agent-browser@$v"
+          agent-browser --version
       - run: agent-browser install
       - run: cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1
         timeout-minutes: 20

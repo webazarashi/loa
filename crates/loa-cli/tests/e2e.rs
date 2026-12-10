@@ -354,6 +354,45 @@ fn console_flow() {
         format!("loa://loa-e2e/{cid}/channel_secret")
     );
 
+    // 5b. ensure compares with the console: the same values change nothing, a new value is
+    //     written, and several callback URLs read back as the same set
+    let ensure = |desc: &str, cbs: &[&str]| {
+        let mut args = vec![
+            "channel",
+            "ensure",
+            "--provider",
+            "loa-e2e",
+            "--type",
+            "login",
+            "--name",
+            "e2e-login",
+            "--description",
+            desc,
+        ];
+        for cb in cbs {
+            args.extend(["--callback-url", cb]);
+        }
+        env.run_done(&args)
+    };
+    let r = ensure("e2e channel", &["https://example.com/cb"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "unchanged", "{}", r.1);
+    let two = ["https://example.com/cb", "https://example.com/cb2"];
+    let r = ensure("e2e channel 2", &two);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "updated", "{}", r.1);
+    let st = env.state();
+    assert_eq!(st["channels"][&cid]["description"], "e2e channel 2");
+    let cbs: Vec<&str> = st["channels"][&cid]["callbacks"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    assert_eq!(cbs, two);
+    let r = ensure("e2e channel 2", &two);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "unchanged", "{}", r.1);
+
     // messaging channels are created from an official account, not here
     let r = env.run(&[
         "channel",
@@ -579,6 +618,15 @@ fn console_flow() {
     assert!(!issue.contains(&secret));
     env.post("/__flag?name=broken&value=0", "");
 
+    // 13b. a provider list loa can no longer read must not make `ensure` create a duplicate
+    env.post("/__flag?name=unlinked&value=1", "");
+    let r = env.run(&["provider", "ensure", "--name", "loa-e2e"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "unchanged", "{}", r.1);
+    assert!(!r.1["warnings"].as_array().unwrap().is_empty(), "{}", r.1);
+    assert_eq!(env.state()["providers"].as_object().unwrap().len(), 1);
+    env.post("/__flag?name=unlinked&value=0", "");
+
     // 14. leaving the allowed hosts stops the run
     env.post("/__flag?name=evil&value=1", "");
     let r = env.run(&["provider", "ls"]);
@@ -723,7 +771,19 @@ fn official_account_flow() {
         assert!(!r.2.contains(want.as_str()));
     }
 
-    // 4. profile + settings (no approval needed)
+    // 4. an empty status message reads as empty, not as the 編集 button next to it, and without
+    // waiting out the 15 s read timeout first
+    let started = std::time::Instant::now();
+    let r = env.run_done(&["oa", "get", "E2E Shop"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["data"]["status_message"], "", "{}", r.1);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "oa get took {:?}",
+        started.elapsed()
+    );
+
+    // 4b. profile + settings (no approval needed)
     let r = env.run_done(&[
         "oa",
         "update",
@@ -739,6 +799,9 @@ fn official_account_flow() {
     });
     assert_eq!(st["oas"][&oid]["status_message"], "hello");
     assert_eq!(st["oas"][&oid]["join_groups"], false);
+    let r = env.run_done(&["oa", "get", "E2E Shop"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["data"]["status_message"], "hello", "{}", r.1);
 
     // 5. response mode needs approval
     env.set_approve("deny");
@@ -941,6 +1004,26 @@ providers:
     let r = env.run_done(&["apply"]);
     assert_code(&r, 0);
     assert_eq!(r.1["action"], "unchanged", "{}", r.1);
+
+    // a change made outside the file shows in plan (the console counts, not the last apply),
+    // and apply puts the file's value back
+    let r = env.run_done(&[
+        "channel",
+        "update",
+        "decl-login",
+        "--provider",
+        "loa-decl",
+        "--description",
+        "changed by hand",
+    ]);
+    assert_code(&r, 0);
+    let r = env.run_done(&["plan"]);
+    assert_code(&r, 0);
+    assert_eq!(r.1["action"], "planned", "{}", r.1);
+    assert!(r.1.to_string().contains("changed by hand"), "{}", r.1);
+    let r = env.run_done(&["apply"]);
+    assert_code(&r, 0);
+    assert_eq!(env.state()["channels"][&cid]["description"], "declarative");
 
     // drift: change the URL in the file → plan shows one update, apply fixes it
     std::fs::write(
