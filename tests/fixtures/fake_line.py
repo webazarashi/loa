@@ -1,10 +1,14 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.9"
+# dependencies = []
+# ///
 """Fake LINE Developers Console, LINE Official Account Manager, entry form, login and LINE API.
 
 Used only by loa's end-to-end tests (test-hooks builds). Pages follow the structure the
 bundled scenarios expect; they are not copies of the real screens.
 
-    python3 fake_line.py [--port 0] [--auto-login-ms 1200]
+    uv run --script fake_line.py [--port 0] [--auto-login-ms 1200]
 
 Prints `PORT <n>` on stdout once listening. Admin endpoints: GET /__state, POST /__seed (JSON),
 POST /__lock?channel=<id>&stage=review.

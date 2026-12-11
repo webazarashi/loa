@@ -41,6 +41,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: scripts/gen-schemas.sh
       - name: schemas/ is up to date
         run: git diff --exit-code schemas/
@@ -52,6 +53,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v4
         with:
           node-version: 22

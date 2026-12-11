@@ -3,7 +3,7 @@
 //!
 //!     cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1
 //!
-//! Needs `python3` and `agent-browser` on PATH.
+//! Needs `uv` and `agent-browser` on PATH.
 #![cfg(feature = "test-hooks")]
 
 use serde_json::Value;
@@ -18,6 +18,12 @@ struct Fake {
 
 impl Drop for Fake {
     fn drop(&mut self) {
+        // The child is `uv run`, which forwards SIGTERM to python; SIGKILL would orphan python.
+        #[cfg(unix)]
+        let _ = Command::new("kill")
+            .arg(self.child.id().to_string())
+            .status();
+        #[cfg(not(unix))]
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -33,13 +39,14 @@ fn repo_root() -> PathBuf {
 /// `auto_login_ms < 0`: the login page waits for a click (the test logs in through `Env::human`).
 fn start_fake(auto_login_ms: i64) -> Fake {
     let script = repo_root().join("tests/fixtures/fake_line.py");
-    let mut child = Command::new("python3")
+    let mut child = Command::new("uv")
+        .args(["run", "--quiet", "--script"])
         .arg(script)
         .args(["--port", "0", "--auto-login-ms", &auto_login_ms.to_string()])
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .expect("python3");
+        .expect("uv");
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)

@@ -167,7 +167,7 @@ loa env write --channel acme-liff-stg --out .env.local \
   --map LINE_CHANNEL_ID=channel.id \
   --map LINE_CHANNEL_SECRET=channel.secret \
   --map LINE_CHANNEL_ACCESS_TOKEN=channel.access_token
-loa exec --channel acme-liff-stg -- npm run dev
+loa exec --channel acme-liff-stg -- pnpm run dev
 
 # 宣言的一括
 loa plan  -f loa.yaml

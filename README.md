@@ -49,7 +49,7 @@ loa liff ensure --channel acme-liff-stg --name main --url https://stg.example.co
 
 # 開発用の環境変数（値はファイルにだけ書かれ、標準出力にはキー名だけが出ます）
 loa env write --channel acme-liff-stg --out .env.local
-loa exec --channel acme-liff-stg -- npm run dev
+loa exec --channel acme-liff-stg -- pnpm run dev
 
 # LINE ミニアプリ（内部チャネルごとのエンドポイント）
 loa channel ensure --provider acme --type miniapp --name acme-mini --description "ミニアプリ"
@@ -147,7 +147,7 @@ loa selftest             # テスト用プロバイダーで一通り流し、�
 
 ```bash
 cargo test --workspace                                   # 単体テスト
-cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1
+cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1 # E2E（uv と agent-browser が要る）
 cargo build --release -p loa-cli && scripts/dev-sign.sh  # macOS: 手元のビルドに署名
 ```
 
