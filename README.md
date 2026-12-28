@@ -145,9 +145,27 @@ loa selftest             # テスト用プロバイダーで一通り流し、�
 
 ## 開発
 
+1 つのフローだけを調整するときは、途中の確認をその 1 件に絞れます。たとえば `loa.yaml` の反映を試すときは、次のコマンドで `running 1 test` と `1 passed` を確認します。名前が違うと 0 件でも成功扱いになります。
+
+```bash
+cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1 --exact declarative_flow
+```
+
+E2E には uv と agent-browser が必要です。実行中に通常の `cargo build` や `scripts/gen-schemas.sh` が同じ出力先の `loa` を上書きすると、偽コンソールへの接続設定が効かなくなります。並行してビルドする場合は、単独・全件とも `cargo test` の直後に `--target-dir target/e2e` を付けて出力先を分けてください。
+
+| 確かめる動作 | `--exact` に渡すテスト名 |
+|---|---|
+| ログイン、プロバイダー、チャネル、LIFF、ミニアプリ、環境変数の受け渡し | `console_flow` |
+| 公式アカウントの作成・更新、Messaging API、メンバー招待 | `official_account_flow` |
+| `loa.yaml` の plan・apply、差分の修正、prune | `declarative_flow` |
+| setup と scenarios のローカル操作の dry-run | `local_dry_run` |
+| selftest と同時実行時の BUSY | `selftest_and_busy` |
+
+ブラウザ操作・認証・状態管理などの共通処理を変えるとき、影響が複数のフローに及ぶとき、失敗の再現性を調べるときは、最初から全件を直列で実行します。**最後の確認と CI では必ず E2E 全件を直列で実行します。**
+
 ```bash
 cargo test --workspace                                   # 単体テスト
-cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1 # E2E（uv と agent-browser が要る）
+cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1 # E2E 全件
 cargo build --release -p loa-cli && scripts/dev-sign.sh  # macOS: 手元のビルドに署名
 ```
 
