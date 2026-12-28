@@ -1,6 +1,12 @@
 //! End-to-end tests: the real `loa` binary drives a real (headless) agent-browser against the
 //! fake console in `tests/fixtures/fake_line.py`. Never touches LINE.
 //!
+//! While iterating on one flow, use its exact name (see README) and check that one test ran:
+//!
+//!     cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1 --exact declarative_flow
+//!
+//! For shared changes, flaky tests, final verification and CI, run the whole suite serially:
+//!
 //!     cargo test -p loa-cli --features test-hooks --test e2e -- --ignored --test-threads=1
 //!
 //! Needs `uv` and `agent-browser` on PATH.
